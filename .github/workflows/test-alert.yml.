@@ -1,0 +1,57 @@
+name: Test alert
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send test email and Telegram message
+        env:
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, smtplib, urllib.parse, urllib.request
+          from email.message import EmailMessage
+
+          address = "Gioandcharles1@gmail.com"
+          text = "Closet Finder test alert: it works!"
+          failed = []
+
+          try:
+              msg = EmailMessage()
+              msg["Subject"] = "Closet Finder test"
+              msg["From"] = address
+              msg["To"] = address
+              msg.set_content(text)
+              password = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "")
+              with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as s:
+                  s.login(address, password)
+                  s.send_message(msg)
+              print("Email sent")
+          except Exception as e:
+              print("Email failed:", type(e).__name__)
+              failed.append("email")
+
+          try:
+              token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+              base = "https://api.telegram.org/bot" + token
+              with urllib.request.urlopen(base + "/getUpdates", timeout=30) as r:
+                  updates = json.load(r)["result"]
+              chats = [u["message"]["chat"]["id"] for u in updates
+                       if u.get("message", {}).get("chat", {}).get("type") == "private"]
+              if not chats:
+                  raise RuntimeError("Send your bot a message first")
+              data = urllib.parse.urlencode({"chat_id": chats[-1], "text": text}).encode()
+              urllib.request.urlopen(base + "/sendMessage", data=data, timeout=30)
+              print("Telegram sent")
+          except RuntimeError as e:
+              print("Telegram failed:", e)
+              failed.append("telegram")
+          except Exception as e:
+              print("Telegram failed:", type(e).__name__)
+              failed.append("telegram")
+
+          if failed:
+              raise SystemExit("Failed: " + ", ".join(failed))
+          EOF
